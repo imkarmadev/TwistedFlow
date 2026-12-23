@@ -147,7 +147,9 @@ my-project/
 - **Tap nodes** show every value that passed through (inline on the canvas)
 - **Log nodes** print to the **Console** tab in the bottom workspace (toggle with **`** backtick key)
 - **Per-node status** — pending (grey), running (pulsing cyan), ok (green), error (red)
-- **Last Response viewer** in the inspector
+- **Last Run** in the inspector — status, start time, duration, inputs, output and last error of any node that ran, with a counter for nodes that ran more than once. Values are shown unmasked, including secrets
+- **Run line** under each node — `120 ms`, `25×` or `25× · 2 failed`
+- **Request details** for HTTP Request nodes, with a copy-as-curl button
 - **Stop button** — halts execution at the next node boundary
 
 ---

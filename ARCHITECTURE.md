@@ -66,10 +66,11 @@ The heart. Pure async Rust executor with no framework dependency.
 | `flow_file.rs` | Deserializes `.flow.json` files into `FlowFile` structs (nodes, edges, variables, viewport). |
 | `template.rs` | `#{token}` template parser and renderer. Extracts input pin references from node config strings. |
 | `node.rs` | `Node` trait, `DataType` enum, `ExecContext`, `StatusEvent`, `LogEntry`, pin definitions, registry builder. |
+| `run_recorder.rs` | `RunRecorder`: times one node execution and notes the inputs it read. |
 | `wasm_host.rs` | wasmtime 29 host. Loads `.wasm` plugins from disk, wraps them as `Node` trait objects. |
 
 **Key types:**
-- `RunFlowOpts` — everything the executor needs: graph index, context, callbacks, HTTP client, registry, cancellation token
+- `RunFlowOpts` — everything the executor needs: graph index, context, callbacks, HTTP client, registry, cancellation token, `record_runs`
 - `NodeResult::Done` vs `NodeResult::Process` — done nodes complete immediately; process nodes spawn a long-running task
 - `Outputs` = `HashMap<NodeId, HashMap<PinId, Value>>` — the data cache, filled lazily as nodes execute
 - `GraphIndex` — pre-built indexes for fast traversal (exec neighbors, data sources, etc.)
@@ -166,6 +167,23 @@ Data pins are **pull-based**. When node B needs input from node A:
 3. If A is a pure-data node (Convert, BreakObject, Tap, EnvVar), executes it on-demand and caches
 4. Templates (`#{token}`) in node config are resolved the same way
 
+### Status Events and Run Info
+
+Every state change of a node is sent as a `StatusEvent`: `status` (pending/running/ok/error) plus optional `output`, `error` and `rawResponse`. When `RunFlowOpts::record_runs` is on, events also carry run info:
+
+| Field | Meaning |
+|-------|---------|
+| `runId` | Identifies one execution. Later executions have higher ids. |
+| `startedAt` | Start of the execution, Unix ms |
+| `durationMs` | Set **only** on the final event of an execution, so counting these events counts executions |
+| `inputs` | Values the node read, by pin name. Final event only. |
+
+- Nodes with no exec pins report each time their value is computed, and not when it is read from the cache. Env Var values are computed once at flow start, and again when an Env Setter changes them.
+- Inputs are noted by `NodeCtx::resolve_input` / `resolve_all_inputs` from the value already resolved, so recording never runs an upstream node again. Custom WASM nodes need no changes.
+- A process node sends "running" with `startedAt`, and its final event when it stops. It clones `ctx.recorder` into its background task for that.
+- `record_runs` is off inside subflows; the call node reports the whole call.
+- The desktop app turns `record_runs` on. The CLI and built binaries leave it off, so they get the plain events only.
+
 ### Process Nodes
 
 Some nodes (HTTP Listen) need to stay alive beyond their exec chain. These return `NodeResult::Process` and are tracked in a separate process registry. They run until:
@@ -201,18 +219,23 @@ Every node declares its pins via `compute*Pins()` functions in `lib/node-pins.ts
 
 Schema resolution (`lib/schema-resolution.ts`) walks backward through the graph to introspect pin types at design time — used by BreakObject (auto-generate sub-pins from objects, including Get Variable nodes with declared object types), Convert (filter valid targets), and the palette (filter compatible nodes on pin-drop).
 
+### Last Run Info
+
+`lib/run-info-store.ts` listens to status events of all flows and folds them into the latest execution, last error and counters per node (`applyRunEvent` in `@twistedflow/core`). It is held in memory only. `components/inspector/last-run.tsx` renders the inspector section, and `components/canvas/nodes/with-run-line.tsx` wraps every executable node type to add the line under it, so new node components get both for free.
+
 ### Communication with Rust
 
 - `invoke("run_flow", { ... })` — start execution
 - `invoke("stop_flow")` — cancel via CancellationToken
-- `listen("flow:status")` — per-node status updates (pending/running/ok/error)
+- `listen("flow:started")` / `listen("flow:finished")` — run lifecycle; `flow:started` clears the flow's previous run info
+- `listen("flow:status")` — per-node status updates (pending/running/ok/error) with [run info](#status-events-and-run-info)
 - `listen("flow:log")` — log entries from Log/Print nodes
 - `invoke("save_flow", { ... })`, `invoke("open_project", { ... })`, `invoke("list_flows", { ... })` — project I/O
 - `invoke("create_custom_node_source")`, `invoke("build_custom_node")` — desktop custom-node authoring
 
 ### JS Packages
 
-- **`@twistedflow/core`** — `pinsFromSchema`, `parseTemplate`, `inputPinsFor`, Zod schema eval. Used for canvas rendering only, **not execution**.
+- **`@twistedflow/core`** — `pinsFromSchema`, `parseTemplate`, `inputPinsFor`, Zod schema eval, run info folding and formatting. Used for canvas rendering only, **not execution**.
 - **`@twistedflow/shared`** — shared TypeScript types.
 
 ---
