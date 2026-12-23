@@ -2,6 +2,54 @@
 
 All notable changes to TwistedFlow are documented here.
 
+## [1.5.0] — 2026-12-24
+
+### Added — Last Run
+
+- **Last Run for every node** — select a node after a run to see its status, start time, duration, inputs, output and last error in the inspector. Until now only HTTP Request nodes showed their last result there. Nodes inside a subflow are not covered; the node that calls the subflow shows the whole call.
+- **Run counter** — nodes that run more than once, for example in a loop or behind HTTP Listen, show how often they ran and how often they failed. The last error stays visible when a later execution succeeds.
+- **Run line on the canvas** — a small line under each node shows how long it took (`120 ms`) or how often it ran (`25×`, `25× · 2 failed`).
+- **Copy buttons** — copy the full inputs or output as JSON, or the error as plain text, even when the preview is shortened. HTTP Request nodes have the button on inputs only.
+
+### Changed
+
+- **HTTP Request in the inspector** — the response shown always belongs to the latest execution. It is empty while the request runs and when it failed, instead of showing an older response.
+- **Large values are shortened on screen** — the inspector shows the first 10,000 characters of a value and says how many are hidden.
+
+### Good to know
+
+- Last Run values are shown and copied unmasked, including secrets. They are kept in memory only and cleared when the flow runs again.
+
+---
+
+## [1.4.2] — 2026-04-22
+
+### Breaking
+
+- **Variables in HTTP Listen flows** — a value set with Set Variable while handling a request is no longer visible to later requests. Each request starts with the values that were set outside request handling. Keep data that must outlast a request outside the flow, for example in a file with File Write and File Read.
+
+### Added
+
+- **Custom nodes inside built binaries** — a binary built from a flow now contains the project's custom WASM nodes.
+
+### Fixed
+
+- **Flow variables** — default values of declared variables now also apply in the CLI and in built binaries.
+- **HTTP Listen** — request bodies that arrive in several parts are read completely, malformed requests get a `400` response, and each request works with its own data.
+- **Serve Static** — images and other binary files are sent unchanged.
+- **Rate Limit** — limits are counted separately for each flow and each Rate Limit node.
+- **New project** — choosing an empty folder with the same name as the project uses that folder instead of creating another one inside it.
+
+---
+
+## [1.4.1] — 2026-04-21
+
+### Added
+
+- **Open custom nodes in your editor** — choose the app that opens a custom node's source. On macOS the menu lists installed apps such as VS Code, Cursor, Zed, Xcode and RustRover; other systems use the default app.
+
+---
+
 ## [1.4.0] — 2026-04-17
 
 ### Added — Flow-Level Typed Variables (UE Blueprint-inspired)
