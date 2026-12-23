@@ -635,7 +635,7 @@ bun run dev</code></pre>
         <h3>4. Run it</h3>
         <p>Click the <strong>Run</strong> action in the top project bar (or use the Start node's play button). The flow executes and you'll see the JSON response in the Console tab in the bottom workspace (toggle with <kbd>`</kbd> backtick key).</p>
 
-        <p>Select any node after the run to see its <strong>Last Run</strong> in the inspector: status, start time, duration, inputs, output and the last error. The small line under each node shows how long it took (<code>120 ms</code>) or how often it ran (<code>25&times; &middot; 2 failed</code>). This info is kept in memory only and cleared when a new run starts. Values are shown unmasked, including secrets.</p>
+        <p>Select any node after the run to see its <strong>Last Run</strong> in the inspector: status, start time, duration, inputs, output and the last error. The small line under each node shows how long it took (<code>120 ms</code>) or how often it ran (<code>25&times; &middot; 2 failed</code>). This info is kept in memory only and cleared when a new run starts. The <strong>Copy</strong> buttons copy the full inputs and output as JSON, even when the preview is shortened, and the error as plain text. HTTP Request nodes have the button on inputs only. Values are shown and copied unmasked, including secrets.</p>
 
         <h3>5. Run from CLI</h3>
         <pre><code>twistedflow run ~/my-project/flows/main.flow.json</code></pre>

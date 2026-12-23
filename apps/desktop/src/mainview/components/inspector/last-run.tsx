@@ -1,6 +1,6 @@
 /** The inspector's "Last Run" section, shared by all executable nodes. */
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatDuration, previewValue, runCounter, type NodeRunInfo } from "@twistedflow/core";
 import s from "./inspector-panel.module.css";
 
@@ -45,9 +45,12 @@ export function LastRun({ info, hideOutcome = false }: LastRunProps) {
       )}
       {!hideOutcome && lastError && (
         <>
-          <span className={s.label}>
-            {lastError.runId === latest.runId ? "Error" : "Last error (earlier execution)"}
-          </span>
+          <div className={s.labelRow}>
+            <span className={s.label}>
+              {lastError.runId === latest.runId ? "Error" : "Last error (earlier execution)"}
+            </span>
+            <CopyButton title="Copy error" getText={() => lastError.message} />
+          </div>
           <pre className={`${s.responseBody} ${s.errorBody}`}>{lastError.message}</pre>
         </>
       )}
@@ -58,9 +61,42 @@ export function LastRun({ info, hideOutcome = false }: LastRunProps) {
 function LabelledValue({ label, value }: { label: string; value: unknown }) {
   return (
     <>
-      <span className={s.label}>{label}</span>
+      <div className={s.labelRow}>
+        <span className={s.label}>{label}</span>
+        <CopyButton
+          title={`Copy ${label.toLowerCase()}`}
+          getText={() => previewValue(value, Infinity).text}
+        />
+      </div>
       <ValuePreview value={value} />
     </>
+  );
+}
+
+/** Copies the full text, which is built only on click because it can be large. */
+function CopyButton({ title, getText }: { title: string; getText: () => string }) {
+  // A new object per click, so that clicking again restarts the 2 seconds.
+  const [result, setResult] = useState<{ ok: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!result) return;
+    const timer = setTimeout(() => setResult(null), 2000);
+    return () => clearTimeout(timer);
+  }, [result]);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(getText());
+      setResult({ ok: true });
+    } catch {
+      setResult({ ok: false });
+    }
+  };
+
+  return (
+    <button className={s.smallBtn} onClick={copy} title={title}>
+      {result ? (result.ok ? "Copied!" : "Copy failed") : "Copy"}
+    </button>
   );
 }
 

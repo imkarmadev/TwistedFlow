@@ -115,7 +115,7 @@ export function InspectorPanel({
               data={(node.data ?? {}) as Record<string, unknown>}
               onChange={(d) => onChange(node.id, d)}
             />
-            {showLastRun && <LastRun info={runInfo} hideOutcome />}
+            {showLastRun && <LastRun key={node.id} info={runInfo} hideOutcome />}
             <LastErrorViewer
               error={runInfo?.lastError?.message}
               rawResponse={runInfo?.lastError?.rawResponse}
@@ -410,7 +410,8 @@ export function InspectorPanel({
         ) : (
           <div className={s.hint}>No editable fields.</div>
         )}
-        {showLastRun && node.type !== "httpRequest" && <LastRun info={runInfo} />}
+        {/* Keyed by node so "Copied!" does not carry over to the next one. */}
+        {showLastRun && node.type !== "httpRequest" && <LastRun key={node.id} info={runInfo} />}
       </div>
     </aside>
   );
