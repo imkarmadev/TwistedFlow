@@ -460,6 +460,9 @@ async fn run_subchain_with_index(
         registry: parent.registry.clone(),
         processes: parent.processes.clone(),
         depth,
+        // The call node reports the whole call. Inner node ids belong to
+        // another flow and may clash with ids in the parent.
+        record_runs: false,
     });
 
     run_chain(start_id, nested_opts, outputs, bg_tasks, tap_logs).await

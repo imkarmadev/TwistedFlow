@@ -11,14 +11,19 @@ import { useMemo, useState } from "react";
 import type { Node } from "@xyflow/react";
 import { zodFromJson, type DataType } from "@twistedflow/core";
 import { evalZodSchema } from "../../lib/eval-schema";
+import { GROUP_NODE_TYPE, PHANTOM_INPUTS_TYPE, PHANTOM_OUTPUTS_TYPE } from "../../lib/groups";
+import { useNodeRunInfo } from "../../lib/run-info-store";
 import { copyCurlToClipboard } from "../../lib/copy-curl";
 import type { Environment } from "../../use-tauri";
 import type { FlowVariable } from "../../lib/variables-context";
 import type { Interface, PinDecl, PinType } from "../../lib/flow-interface-context";
 import { JsonToZodModal } from "./json-to-zod-modal";
+import { LastRun, ValuePreview } from "./last-run";
 import s from "./inspector-panel.module.css";
 
 interface InspectorPanelProps {
+  projectPath: string;
+  flowFilename: string;
   node: Node | null;
   onChange: (nodeId: string, data: Record<string, unknown>) => void;
   onDelete: (nodeId: string) => void;
@@ -28,12 +33,6 @@ interface InspectorPanelProps {
    * the context here would only return the default empty value.
    */
   environments: Environment[];
-  /** Last successful run output keyed by node id, also passed via prop. */
-  results: Record<string, Record<string, unknown>>;
-  /** Last error message keyed by node id, for failed runs. */
-  errors: Record<string, string>;
-  /** Raw response body captured on validation failure (for "regenerate schema" action). */
-  rawResponses: Record<string, unknown>;
   /**
    * Live type-resolver bound to the current canvas graph. The Convert
    * editor uses this to learn the type of whatever is wired to its input
@@ -50,20 +49,26 @@ interface InspectorPanelProps {
   onFlowInterfaceChange?: (iface: Interface) => void;
 }
 
+/** Canvas-only nodes that never execute. */
+const VISUAL_NODE_TYPES = new Set([GROUP_NODE_TYPE, PHANTOM_INPUTS_TYPE, PHANTOM_OUTPUTS_TYPE]);
+
 export function InspectorPanel({
+  projectPath,
+  flowFilename,
   node,
   onChange,
   onDelete,
   environments,
-  results,
-  errors,
-  rawResponses,
   getInputType,
   flowVariables,
   onFlowVariablesChange,
   flowInterface,
   onFlowInterfaceChange,
 }: InspectorPanelProps) {
+  const runInfo = useNodeRunInfo(projectPath, flowFilename, node?.id);
+  // Nodes inside a subflow don't report runs, and neither do visual-only nodes.
+  const showLastRun = !flowInterface && !VISUAL_NODE_TYPES.has(node?.type ?? "");
+
   if (!node) {
     return (
       <aside className={s.panel}>
@@ -110,9 +115,10 @@ export function InspectorPanel({
               data={(node.data ?? {}) as Record<string, unknown>}
               onChange={(d) => onChange(node.id, d)}
             />
+            {showLastRun && <LastRun info={runInfo} hideOutcome />}
             <LastErrorViewer
-              error={errors[node.id]}
-              rawResponse={rawResponses[node.id]}
+              error={runInfo?.lastError?.message}
+              rawResponse={runInfo?.lastError?.rawResponse}
               onUseAsSchema={(zodSrc) =>
                 onChange(node.id, {
                   ...(node.data ?? {}),
@@ -120,7 +126,11 @@ export function InspectorPanel({
                 })
               }
             />
-            <LastResponseViewer result={results[node.id]} />
+            {/* Same execution as the status and inputs above. Empty while it
+                runs and when it failed, never an older response. */}
+            <LastResponseViewer
+              result={runInfo?.latest.output as Record<string, unknown> | undefined}
+            />
           </>
         ) : node.type === "envVar" ? (
           <EnvVarEditor
@@ -400,6 +410,7 @@ export function InspectorPanel({
         ) : (
           <div className={s.hint}>No editable fields.</div>
         )}
+        {showLastRun && node.type !== "httpRequest" && <LastRun info={runInfo} />}
       </div>
     </aside>
   );
@@ -810,9 +821,7 @@ function LastErrorViewer({ error, rawResponse, onUseAsSchema }: LastErrorViewerP
       {canRegenerate && (
         <details className={s.detailsBlock}>
           <summary className={s.detailsSummary}>Show actual response</summary>
-          <pre className={s.responseBody}>
-            {JSON.stringify(rawResponse, null, 2)}
-          </pre>
+          <ValuePreview value={rawResponse} />
         </details>
       )}
     </div>
@@ -830,17 +839,7 @@ function LastResponseViewer({ result }: LastResponseViewerProps) {
   const [openRequest, setOpenRequest] = useState(false);
   const [curlCopied, setCurlCopied] = useState(false);
 
-  if (!result || Object.keys(result).length === 0) {
-    return (
-      <div className={s.responseSection}>
-        <div className={s.responseHeader}>
-          <span className={s.label}>Last Run</span>
-          <span className={s.subtleHint}>—</span>
-        </div>
-        <div className={s.subtleHint}>Run the flow to see the request/response here.</div>
-      </div>
-    );
-  }
+  if (!result || Object.keys(result).length === 0) return null;
 
   // Separate the _request metadata from the response body fields
   const req = result._request as
@@ -901,9 +900,7 @@ function LastResponseViewer({ result }: LastResponseViewerProps) {
         <span className={s.chevron}>{openResponse ? "▾" : "▸"}</span>
       </button>
       {openResponse && (
-        <pre className={s.responseBody}>
-          {JSON.stringify(responseFields, null, 2)}
-        </pre>
+        <ValuePreview value={responseFields} />
       )}
     </div>
   );

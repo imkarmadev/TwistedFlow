@@ -286,6 +286,7 @@ async fn main() {{
         registry: StdArc::new(registry),
         processes: std::sync::Arc::new(tokio::sync::Mutex::new(Vec::new())),
         depth: 0,
+        record_runs: false,
     }});
 
     match twistedflow_engine::run_flow(opts).await {{

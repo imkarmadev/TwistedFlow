@@ -86,6 +86,23 @@
   text-overflow: ellipsis;
 }
 
+/* Sits below the node box so it never changes the node's size. */
+.runLine {
+  position: absolute;
+  top: 100%;
+  right: 4px;
+  margin-top: 4px;
+  font-size: 10px;
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.runLineFailed {
+  color: var(--danger);
+}
+
 .startNode {
   min-width: 220px;
 }

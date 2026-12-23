@@ -19,6 +19,8 @@ pub struct ExecutorState {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct StatusEventPayload {
+    /// Flow ids are file names, which repeat between projects.
+    project_path: String,
     flow_id: String,
     node_id: String,
     #[serde(flatten)]
@@ -67,14 +69,27 @@ pub async fn run_flow(
     }
 
     // Notify frontend that this flow started
-    let _ = app.emit("flow:started", serde_json::json!({ "flowId": &flow_id }));
+    let started_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    let _ = app.emit(
+        "flow:started",
+        serde_json::json!({
+            "projectPath": &project_path,
+            "flowId": &flow_id,
+            "startedAt": started_at,
+        }),
+    );
 
     // Status emitter → Tauri events (scoped by flow_id)
     let app_for_status = app.clone();
     let fid_status = flow_id.clone();
+    let project_for_status = project_path.clone();
     let on_status: Box<dyn Fn(&str, StatusEvent) + Send + Sync> =
         Box::new(move |node_id: &str, event: StatusEvent| {
             let payload = StatusEventPayload {
+                project_path: project_for_status.clone(),
                 flow_id: fid_status.clone(),
                 node_id: node_id.to_owned(),
                 event,
@@ -118,6 +133,7 @@ pub async fn run_flow(
         registry: std::sync::Arc::new(registry),
         processes: std::sync::Arc::new(tokio::sync::Mutex::new(Vec::new())),
         depth: 0,
+        record_runs: true,
     });
 
     // Run the engine in a spawned task so panics are caught by tokio

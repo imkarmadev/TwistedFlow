@@ -1,8 +1,9 @@
 //! Env Setter node — patches all matching EnvVar nodes in the shared output cache.
 
 use twistedflow_macros::node;
-use twistedflow_engine::node::{Node, NodeCtx, NodeResult};
-use serde_json::Value;
+use twistedflow_engine::node::{Node, NodeCtx, NodeResult, StatusEvent};
+use twistedflow_engine::RunRecorder;
+use serde_json::{json, Value};
 use std::future::Future;
 use std::pin::Pin;
 
@@ -46,11 +47,18 @@ impl Node for EnvSetterNode {
                     .map(|n| n.id.clone())
                     .collect();
 
+                let value = value.unwrap_or(Value::Null);
                 let mut out = ctx.outputs.lock().await;
                 for id in matching_ids {
+                    // The Env Var node now has a new value, so report it.
+                    let recorder = RunRecorder::start(ctx.opts.record_runs);
+                    if recorder.is_enabled() {
+                        let output = json!({ "value": value });
+                        (ctx.opts.on_status)(&id, recorder.finished(StatusEvent::ok(Some(output))));
+                    }
                     out.entry(id)
                         .or_default()
-                        .insert("value".into(), value.clone().unwrap_or(Value::Null));
+                        .insert("value".into(), value.clone());
                 }
             }
 

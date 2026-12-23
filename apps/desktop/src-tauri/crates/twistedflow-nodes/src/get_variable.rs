@@ -52,11 +52,13 @@ impl Node for GetVariableNode {
                 }
                 None => {
                     // Variable was never set — runtime error
-                    ctx.emit_status(twistedflow_engine::node::StatusEvent::error(format!(
-                        "Variable '{}' is undefined — no Set Variable wrote to it",
-                        var_name
-                    )));
-                    NodeResult::Data(None)
+                    NodeResult::Error {
+                        message: format!(
+                            "Variable '{}' is undefined — no Set Variable wrote to it",
+                            var_name
+                        ),
+                        raw_response: None,
+                    }
                 }
             }
         })

@@ -277,6 +277,7 @@ async fn run_flow(
         registry: std::sync::Arc::new(registry),
         processes: std::sync::Arc::new(tokio::sync::Mutex::new(Vec::new())),
         depth: 0,
+        record_runs: false,
     });
 
     // 8. Run!

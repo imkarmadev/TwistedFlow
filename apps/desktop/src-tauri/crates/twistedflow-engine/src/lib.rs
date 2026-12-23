@@ -7,6 +7,7 @@ pub mod executor;
 pub mod flow_file;
 pub mod graph;
 pub mod node;
+pub mod run_recorder;
 pub mod subflow;
 pub mod template;
 pub mod wasm_host;
@@ -19,6 +20,7 @@ pub use node::{
     HttpResponse, LogEntry, Node, NodeCtx, NodeMeta, NodeMetadata, NodeRegistration, NodeResult,
     NodeStatus, Outputs, PinDef, StatusEvent, TapLogs, VariableDecl,
 };
+pub use run_recorder::RunRecorder;
 pub use subflow::{call_subflow, load_subflows, SubflowNode, SubflowReturn, MAX_SUBFLOW_DEPTH};
 pub use template::{input_pins_for, render_template};
 pub use wasm_host::{load_wasm_plugins, load_wasm_plugins_from_bytes, validate_wasm};
