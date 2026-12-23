@@ -103,6 +103,7 @@ impl Node for HttpListenNode {
             let tap_logs = ctx.tap_logs.clone();
             let index = ctx.index.clone();
             let node_id = ctx.node_id.to_string();
+            let recorder = ctx.recorder.clone();
 
             ctx.spawn_process(async move {
                 let mut request_count: u64 = 0;
@@ -208,10 +209,10 @@ impl Node for HttpListenNode {
                 );
                 (opts.on_status)(
                     &node_id,
-                    StatusEvent::ok(Some(json!({
+                    recorder.finished(StatusEvent::ok(Some(json!({
                         "port": port,
                         "requestsHandled": request_count,
-                    }))),
+                    })))),
                 );
             })
             .await;

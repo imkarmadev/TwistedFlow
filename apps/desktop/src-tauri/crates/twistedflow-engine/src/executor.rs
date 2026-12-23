@@ -7,6 +7,7 @@ use crate::graph::GraphIndex;
 use crate::node::{
     ExecContext, LogEntry, Node, NodeCtx, NodeResult, Outputs, StatusEvent, TapLogs,
 };
+use crate::run_recorder::RunRecorder;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -30,6 +31,10 @@ pub struct RunFlowOpts {
     /// Subflow recursion depth. Top-level flow = 0. Guard against runaway
     /// recursion via MAX_SUBFLOW_DEPTH in subflow.rs.
     pub depth: u32,
+    /// Report timing and inputs of every execution, and the runs of nodes
+    /// without exec pins, via `on_status`. Off for headless runs, which do
+    /// not show them.
+    pub record_runs: bool,
 }
 
 /// Run a flow end-to-end. Resolves when execution completes.
@@ -57,10 +62,16 @@ pub async fn run_flow(opts: Arc<RunFlowOpts>) -> Result<(), String> {
             }
             let var_key = node.data.get("varKey").and_then(|v| v.as_str());
             if let Some(key) = var_key {
+                let recorder = RunRecorder::start(opts.record_runs);
                 let val = env_vars.get(key).cloned().unwrap_or(Value::Null);
                 out.entry(node.id.clone())
                     .or_default()
-                    .insert("value".into(), val);
+                    .insert("value".into(), val.clone());
+                // Later reads hit the cache, so this is the node's one run.
+                if recorder.is_enabled() {
+                    let output = serde_json::json!({ "value": val });
+                    (opts.on_status)(&node.id, recorder.finished(StatusEvent::ok(Some(output))));
+                }
             }
         }
     }
@@ -109,7 +120,10 @@ pub async fn run_flow(opts: Arc<RunFlowOpts>) -> Result<(), String> {
         }
         (opts.on_status)(&node.id, StatusEvent::pending());
     }
-    (opts.on_status)(&start_id, StatusEvent::ok(None));
+    (opts.on_status)(
+        &start_id,
+        RunRecorder::start(opts.record_runs).finished(StatusEvent::ok(None)),
+    );
 
     // Walk from Start's exec-out
     if let Some(next) = index.next_exec(&start_id, "exec-out") {
@@ -216,6 +230,8 @@ pub fn run_chain(
                 }
             }
 
+            let recorder = RunRecorder::start(opts.record_runs);
+
             // Dispatch to registered node implementation
             if let Some(node_impl) = opts.registry.get(node_type) {
                 let ctx = NodeCtx {
@@ -226,17 +242,18 @@ pub fn run_chain(
                     tap_logs: &tap_logs,
                     bg_tasks: &bg_tasks,
                     index: &opts.index,
+                    recorder: &recorder,
                 };
 
-                (opts.on_status)(node_id, StatusEvent::running());
+                (opts.on_status)(node_id, recorder.started(StatusEvent::running()));
                 let result = node_impl.execute(ctx).await;
 
                 match result {
                     NodeResult::Continue { output } => {
-                        (opts.on_status)(node_id, StatusEvent::ok(output));
+                        (opts.on_status)(node_id, recorder.finished(StatusEvent::ok(output)));
                     }
                     NodeResult::Branch { handle, output } => {
-                        (opts.on_status)(node_id, StatusEvent::ok(output));
+                        (opts.on_status)(node_id, recorder.finished(StatusEvent::ok(output)));
                         if let Some(next) = opts.index.next_exec(node_id, &handle) {
                             run_chain(
                                 next.to_owned(),
@@ -253,15 +270,16 @@ pub fn run_chain(
                         message,
                         raw_response,
                     } => {
-                        if let Some(raw) = raw_response {
-                            (opts.on_status)(node_id, StatusEvent::schema_error(&message, raw));
-                        } else {
-                            (opts.on_status)(node_id, StatusEvent::error(&message));
-                        }
+                        let event = match raw_response {
+                            Some(raw) => StatusEvent::schema_error(&message, raw),
+                            None => StatusEvent::error(&message),
+                        };
+                        (opts.on_status)(node_id, recorder.finished(event));
                         return Err(message); // halt chain, propagate error for Try/Catch
                     }
-                    NodeResult::Data(_) => {
+                    NodeResult::Data(value) => {
                         // Pure data node — skip in exec chain
+                        report_data_run(node_id, value, &opts, &outputs, &recorder).await;
                     }
                     NodeResult::Process => {
                         // Process node spawned its background task and returned.
@@ -272,7 +290,7 @@ pub fn run_chain(
                 }
             } else {
                 // Unknown node type — pass through
-                (opts.on_status)(node_id, StatusEvent::ok(None));
+                (opts.on_status)(node_id, recorder.finished(StatusEvent::ok(None)));
             }
 
             // Advance to next exec-out
@@ -343,6 +361,7 @@ pub fn resolve_pin_value<'a>(
 
         // Dispatch to registered data node implementation
         if let Some(node_impl) = opts.registry.get(node_type) {
+            let recorder = RunRecorder::start(opts.record_runs);
             // Create a fake bg_tasks for the context (data nodes don't spawn tasks)
             let bg_tasks: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>> =
                 Arc::new(Mutex::new(Vec::new()));
@@ -354,10 +373,12 @@ pub fn resolve_pin_value<'a>(
                 tap_logs,
                 bg_tasks: &bg_tasks,
                 index: &opts.index,
+                recorder: &recorder,
             };
             let result = node_impl.execute(ctx).await;
             match result {
                 NodeResult::Data(value) => {
+                    report_data_run(source_id, value.clone(), opts, outputs, &recorder).await;
                     // For breakObject: the node returns the full object,
                     // we extract the specific field requested by source_pin.
                     if node_type == "breakObject" {
@@ -381,15 +402,47 @@ pub fn resolve_pin_value<'a>(
                     value
                 }
                 NodeResult::Error { message, .. } => {
-                    (opts.on_status)(source_id, StatusEvent::error(message));
+                    (opts.on_status)(source_id, recorder.finished(StatusEvent::error(message)));
                     None
                 }
-                _ => None,
+                NodeResult::Continue { output } | NodeResult::Branch { output, .. } => {
+                    // An exec node that ran because its value was asked for.
+                    if recorder.is_enabled() {
+                        (opts.on_status)(source_id, recorder.finished(StatusEvent::ok(output)));
+                    }
+                    None
+                }
+                NodeResult::Process => {
+                    if recorder.is_enabled() {
+                        (opts.on_status)(source_id, recorder.started(StatusEvent::running()));
+                    }
+                    None
+                }
             }
         } else {
             None
         }
     }) // end Box::pin(async move {
+}
+
+/// Report the run of a node without exec pins. Prefers the node's output pins
+/// over the raw returned value when the node stored them.
+async fn report_data_run(
+    node_id: &str,
+    value: Option<Value>,
+    opts: &RunFlowOpts,
+    outputs: &Mutex<Outputs>,
+    recorder: &RunRecorder,
+) {
+    if !recorder.is_enabled() {
+        return;
+    }
+    let pins = outputs
+        .lock()
+        .await
+        .get(node_id)
+        .and_then(|pins| serde_json::to_value(pins).ok());
+    (opts.on_status)(node_id, recorder.finished(StatusEvent::ok(pins.or(value))));
 }
 
 // All node implementations are now in twistedflow-nodes crate,

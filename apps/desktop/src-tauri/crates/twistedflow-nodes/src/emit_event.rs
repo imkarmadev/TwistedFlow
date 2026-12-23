@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use twistedflow_engine::node::{Node, NodeCtx, NodeResult, StatusEvent};
+use twistedflow_engine::RunRecorder;
 use twistedflow_macros::node;
 
 #[node(
@@ -75,7 +76,9 @@ impl Node for EmitEventNode {
                 // Mark listener as ok so the frontend shows it ran
                 (ctx.opts.on_status)(
                     listener_id,
-                    StatusEvent::ok(Some(serde_json::to_value(&payload).unwrap_or(Value::Null))),
+                    RunRecorder::start(ctx.opts.record_runs).finished(StatusEvent::ok(Some(
+                        serde_json::to_value(&payload).unwrap_or(Value::Null),
+                    ))),
                 );
 
                 // Spawn the listener's exec-out chain in the background

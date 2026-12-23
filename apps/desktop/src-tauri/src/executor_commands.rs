@@ -118,6 +118,7 @@ pub async fn run_flow(
         registry: std::sync::Arc::new(registry),
         processes: std::sync::Arc::new(tokio::sync::Mutex::new(Vec::new())),
         depth: 0,
+        record_runs: true,
     });
 
     // Run the engine in a spawned task so panics are caught by tokio

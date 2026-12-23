@@ -66,9 +66,16 @@ impl Node for ForEachSeqNode {
                 entry.insert("index".into(), Value::Null);
             }
 
-            NodeResult::Continue { output: None }
+            NodeResult::Continue {
+                output: Some(last_iteration(&items)),
+            }
         })
     }
+}
+
+/// The values the output pins had on the last iteration.
+fn last_iteration(items: &[Value]) -> Value {
+    json!({ "item": items.last(), "index": items.len().checked_sub(1) })
 }
 
 // ── Parallel ─────────────────────────────────────────────────────────
@@ -151,7 +158,9 @@ impl Node for ForEachParNode {
                 entry.insert("index".into(), Value::Null);
             }
 
-            NodeResult::Continue { output: None }
+            NodeResult::Continue {
+                output: Some(last_iteration(&items)),
+            }
         })
     }
 }

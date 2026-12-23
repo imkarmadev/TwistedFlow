@@ -1,7 +1,7 @@
 //! Node trait and supporting types for TwistedFlow engine.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::collections::HashMap;
 
 /// Data types for pins (mirrors the JS DataType).
@@ -41,7 +41,11 @@ impl std::fmt::Display for NodeStatus {
 }
 
 /// Status event emitted to the frontend per node state transition.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// The run fields (`run_id`, `started_at`, `duration_ms`, `inputs`) are only
+/// set when `RunFlowOpts::record_runs` is on. One execution can send several
+/// events; exactly one of them, the final one, carries `duration_ms`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StatusEvent {
     pub status: String,
@@ -51,47 +55,53 @@ pub struct StatusEvent {
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub raw_response: Option<Value>,
+    /// Identifies one execution. Later executions have higher ids.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<u64>,
+    /// Start of the execution, in Unix milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<u64>,
+    /// Set only on the final event of an execution.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    /// Input values the node read, keyed by pin name. Final event only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inputs: Option<Map<String, Value>>,
 }
 
 impl StatusEvent {
     pub fn pending() -> Self {
         Self {
             status: "pending".into(),
-            output: None,
-            error: None,
-            raw_response: None,
+            ..Default::default()
         }
     }
     pub fn running() -> Self {
         Self {
             status: "running".into(),
-            output: None,
-            error: None,
-            raw_response: None,
+            ..Default::default()
         }
     }
     pub fn ok(output: Option<Value>) -> Self {
         Self {
             status: "ok".into(),
             output,
-            error: None,
-            raw_response: None,
+            ..Default::default()
         }
     }
     pub fn error(msg: impl Into<String>) -> Self {
         Self {
             status: "error".into(),
-            output: None,
             error: Some(msg.into()),
-            raw_response: None,
+            ..Default::default()
         }
     }
     pub fn schema_error(msg: impl Into<String>, raw: Value) -> Self {
         Self {
             status: "error".into(),
-            output: None,
             error: Some(msg.into()),
             raw_response: Some(raw),
+            ..Default::default()
         }
     }
 }
@@ -190,6 +200,7 @@ pub const REQUEST_CONTEXT_NODE_ID: &str = "__request__";
 
 use crate::executor::RunFlowOpts;
 use crate::graph::GraphIndex;
+use crate::run_recorder::RunRecorder;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -254,6 +265,9 @@ pub struct NodeCtx<'a> {
     pub tap_logs: &'a Arc<Mutex<TapLogs>>,
     pub bg_tasks: &'a Arc<Mutex<Vec<JoinHandle<()>>>>,
     pub index: &'a Arc<GraphIndex>,
+    /// Records this execution. Process nodes clone it into their background
+    /// task to report when they finish.
+    pub recorder: &'a RunRecorder,
 }
 
 impl<'a> NodeCtx<'a> {
@@ -265,14 +279,16 @@ impl<'a> NodeCtx<'a> {
         Box::pin(async move {
             if let Some((src_id, src_handle)) = self.index.data_source(self.node_id, target_handle)
             {
-                crate::executor::resolve_pin_value(
+                let value = crate::executor::resolve_pin_value(
                     src_id,
                     src_handle,
                     self.opts,
                     self.outputs,
                     self.tap_logs,
                 )
-                .await
+                .await;
+                self.recorder.record_input(target_handle, value.as_ref());
+                value
             } else {
                 None
             }
@@ -291,15 +307,16 @@ impl<'a> NodeCtx<'a> {
                     continue;
                 }
                 let pin_name = &target_handle[3..];
-                if let Some(val) = crate::executor::resolve_pin_value(
+                let value = crate::executor::resolve_pin_value(
                     src_id,
                     src_handle,
                     self.opts,
                     self.outputs,
                     self.tap_logs,
                 )
-                .await
-                {
+                .await;
+                self.recorder.record_input(target_handle, value.as_ref());
+                if let Some(val) = value {
                     values.insert(pin_name.to_string(), val);
                 }
             }
@@ -443,7 +460,9 @@ impl<'a> NodeCtx<'a> {
                 }
                 (self.opts.on_status)(
                     listener_id,
-                    StatusEvent::ok(Some(serde_json::to_value(&payload).unwrap_or(Value::Null))),
+                    RunRecorder::start(self.opts.record_runs).finished(StatusEvent::ok(Some(
+                        serde_json::to_value(&payload).unwrap_or(Value::Null),
+                    ))),
                 );
 
                 if let Some(next_id) = self.index.next_exec(listener_id, "exec-out") {
