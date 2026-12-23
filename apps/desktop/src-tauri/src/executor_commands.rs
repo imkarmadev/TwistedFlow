@@ -67,7 +67,14 @@ pub async fn run_flow(
     }
 
     // Notify frontend that this flow started
-    let _ = app.emit("flow:started", serde_json::json!({ "flowId": &flow_id }));
+    let started_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    let _ = app.emit(
+        "flow:started",
+        serde_json::json!({ "flowId": &flow_id, "startedAt": started_at }),
+    );
 
     // Status emitter → Tauri events (scoped by flow_id)
     let app_for_status = app.clone();

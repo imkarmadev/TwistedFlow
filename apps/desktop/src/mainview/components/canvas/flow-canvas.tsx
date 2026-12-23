@@ -65,6 +65,8 @@ import {
 import { cullDanglingEdges } from "../../lib/canvas-pin-ids";
 import { getInputPinSourceType, getSourcePinType } from "../../lib/schema-resolution";
 import { FlowExecContext, type FlowExecContextValue, type ProjectEnvironment } from "../../lib/exec-context";
+import { clearRunInfo } from "../../lib/run-info-store";
+import { withRunLine } from "./nodes/with-run-line";
 import { FlowVariablesContext, type FlowVariable } from "../../lib/variables-context";
 import { FlowInterfaceContext, type Interface } from "../../lib/flow-interface-context";
 import s from "./flow-canvas.module.css";
@@ -138,10 +140,14 @@ interface DomainEdge {
 
 // Sourced from the node registry + custom nodes.
 const NODE_TYPES = {
-  ...NODE_TYPES_MAP,
-  customNode: CustomNode,
-  pluginNode: PluginNode,
-  subflowCall: SubflowCallNode,
+  ...Object.fromEntries(
+    Object.entries({
+      ...NODE_TYPES_MAP,
+      customNode: CustomNode,
+      pluginNode: PluginNode,
+      subflowCall: SubflowCallNode,
+    }).map(([type, component]) => [type, withRunLine(component)]),
+  ),
   [GROUP_NODE_TYPE]: GroupNode,
   [PHANTOM_INPUTS_TYPE]: PhantomInputsNode,
   [PHANTOM_OUTPUTS_TYPE]: PhantomOutputsNode,
@@ -277,7 +283,12 @@ function FlowCanvasInner({
         const { nodeId, status, output, error, rawResponse } = e.payload;
         setStatuses((prev) => ({ ...prev, [nodeId]: status }));
         if (output) {
-          setResults((prev) => ({ ...prev, [nodeId]: output }));
+          setResults((prev) => {
+            // Tap reports its value log itself; the engine's own event for
+            // the same execution has no log and must not replace it.
+            const keepLog = prev[nodeId]?._log !== undefined && output._log === undefined;
+            return keepLog ? prev : { ...prev, [nodeId]: output };
+          });
         }
         if (error) {
           setErrors((prev) => ({ ...prev, [nodeId]: error }));
@@ -744,6 +755,7 @@ function FlowCanvasInner({
     setResults({});
     setErrors({});
     setRawResponses({});
+    clearRunInfo(flowFilename);
 
     // Resolve the active environment from the Start node's config
     const startNode = nodesRef.current.find((n) => n.type === "start");
@@ -837,6 +849,7 @@ function FlowCanvasInner({
 
   const execContextValue = useMemo<FlowExecContextValue>(
     () => ({
+      flowFilename,
       run,
       stop,
       statuses,
@@ -849,6 +862,7 @@ function FlowCanvasInner({
       runDisabledReason: validation.reason,
     }),
     [
+      flowFilename,
       run,
       stop,
       statuses,

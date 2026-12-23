@@ -25,6 +25,8 @@ export interface ProjectEnvironment {
 }
 
 export interface FlowExecContextValue {
+  /** File name of the open flow, which is also its id in engine events. */
+  flowFilename: string | null;
   run: () => void;
   stop: () => void;
   /** Map of node id → current status. Missing entries default to "idle". */
@@ -53,6 +55,7 @@ export interface FlowExecContextValue {
 }
 
 export const FlowExecContext = createContext<FlowExecContextValue>({
+  flowFilename: null,
   run: () => {},
   stop: () => {},
   statuses: {},

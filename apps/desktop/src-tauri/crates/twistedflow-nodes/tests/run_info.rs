@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 use twistedflow_engine::{
-    build_registry, run_flow, ExecContext, FlowFile, FlowGraph, GraphIndex, Node, NodeCtx,
-    NodeResult, RunFlowOpts, StatusEvent, SubflowNode,
+    build_registry, load_wasm_plugins_from_bytes, run_flow, ExecContext, FlowFile, FlowGraph,
+    GraphIndex, Node, NodeCtx, NodeResult, RunFlowOpts, StatusEvent, SubflowNode,
 };
 
 type Events = Arc<Mutex<Vec<(String, StatusEvent)>>>;
@@ -387,6 +387,67 @@ async fn without_recording_events_are_unchanged() {
     assert!(events
         .iter()
         .all(|(_, e)| e.run_id.is_none() && e.started_at.is_none() && e.inputs.is_none()));
+}
+
+/// A custom node module built by hand against the plugin ABI, so it knows
+/// nothing about run info.
+fn custom_node_module() -> String {
+    let prefixed = |json: &str| {
+        let length: String = (json.len() as u32)
+            .to_le_bytes()
+            .iter()
+            .map(|b| format!("\\{b:02x}"))
+            .collect();
+        format!("{length}{}", json.replace('"', "\\22"))
+    };
+    let metadata = prefixed(
+        r#"[{"name":"Hi","typeId":"hi","category":"Test","inputs":[{"key":"name"}],"outputs":[{"key":"text"}]}]"#,
+    );
+    let output = prefixed(r#"{"text":"hi"}"#);
+    format!(
+        r#"(module
+            (memory (export "memory") 1)
+            (data (i32.const 16) "{metadata}")
+            (data (i32.const 1024) "{output}")
+            (func (export "tf_metadata") (result i32) (i32.const 16))
+            (func (export "tf_execute") (param i32 i32 i32 i32) (result i32) (i32.const 1024)))"#
+    )
+}
+
+#[tokio::test]
+async fn custom_node_reports_without_being_rebuilt() {
+    let module = custom_node_module();
+    let plugins = load_wasm_plugins_from_bytes(&[("hi.wasm", module.as_bytes())]);
+    assert_eq!(plugins.len(), 1);
+    let events = Run {
+        context: variables("who", "string", "Ann"),
+        extra_nodes: plugins
+            .into_iter()
+            .map(|(type_id, node, _)| (type_id.to_string(), node))
+            .collect(),
+        ..Default::default()
+    }
+    .go(
+        vec![
+            node("start", "start", json!({})),
+            node("var", "getVariable", json!({ "varName": "who" })),
+            node(
+                "custom",
+                "pluginNode",
+                json!({ "_pluginDef": { "typeId": "hi" } }),
+            ),
+        ],
+        vec![
+            exec("start", "exec-out", "custom"),
+            data("var", "value", "custom", "name"),
+        ],
+    )
+    .await;
+
+    let custom = runs(&events, "custom");
+    assert_eq!(custom.len(), 1);
+    assert_eq!(inputs(&custom[0]), json!({ "name": "Ann" }));
+    assert_eq!(custom[0].output, Some(json!({ "text": "hi" })));
 }
 
 #[tokio::test]

@@ -36,6 +36,7 @@ import type { FlowVariable } from "./lib/variables-context";
 import type { Interface } from "./lib/flow-interface-context";
 import { ConsoleContext, type ConsoleEntry } from "./lib/console-context";
 import { checkForUpdate } from "./lib/update-checker";
+import { listenForRunInfo } from "./lib/run-info-store";
 import s from "./App.module.css";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -106,6 +107,14 @@ export default function App() {
     return () => {
       unStarted?.();
       unFinished?.();
+    };
+  }, []);
+
+  // ── Per-node run info, collected for all flows ────────────────────
+  useEffect(() => {
+    const listening = listenForRunInfo();
+    return () => {
+      void listening.then((unlisten) => unlisten());
     };
   }, []);
 
@@ -451,6 +460,7 @@ export default function App() {
               active (to show the Variables Panel on empty-canvas click). */}
           {activeProjectPath && activeFlowFilename && (
             <InspectorPanel
+              flowFilename={activeFlowFilename}
               node={selectedNode}
               onChange={handleInspectorChange}
               onDelete={handleInspectorDelete}

@@ -310,3 +310,19 @@
 .detailsSummary:hover {
   color: var(--text-secondary);
 }
+
+/* ── Last Run ──────────────────────────────────────── */
+
+.statusRunning {
+  font-size: 10px;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.runMeta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
