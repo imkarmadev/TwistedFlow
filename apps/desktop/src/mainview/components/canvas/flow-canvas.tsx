@@ -87,13 +87,9 @@ interface FlowCanvasProps {
   registerBuildFlow?: (fn: () => void) => void;
   /** Available environments — Start node renders the selector from these. */
   environments: ProjectEnvironment[];
-  /** Notifies the parent (App) of the latest per-node run results, so the
-      Inspector (mounted outside the canvas) can show them. */
-  onResultsChange: (results: Record<string, Record<string, unknown>>) => void;
-  /** Same pattern for errors. */
+  /** Notifies the parent (App) of the latest per-node errors, for the
+      Problems tab. */
   onErrorsChange: (errors: Record<string, string>) => void;
-  /** Raw response bodies captured on schema validation failure. */
-  onRawResponsesChange: (raw: Record<string, unknown>) => void;
   /**
    * Hands the parent a closure that resolves the type of a node's input
    * pin against the live graph. The Inspector uses this for the smart
@@ -105,7 +101,7 @@ interface FlowCanvasProps {
   ) => void;
   /** Console panel append callback — Log nodes call into this. */
   onLog: (entry: { nodeId: string; label: string; value: unknown }) => void;
-  /** Notifies the parent of the latest variable declarations (same pattern as onResultsChange). */
+  /** Notifies the parent of the latest variable declarations (same pattern as onErrorsChange). */
   onVariablesChange?: (variables: FlowVariable[]) => void;
   /** Registers a setter so the parent (App / Inspector) can push variable changes
    *  back into the canvas — same pattern as registerUpdateNodeData. */
@@ -177,9 +173,7 @@ function FlowCanvasInner({
   registerOpenPalette,
   registerBuildFlow,
   environments,
-  onResultsChange,
   onErrorsChange,
-  onRawResponsesChange,
   registerGetInputType,
   onLog,
   onVariablesChange,
@@ -221,12 +215,6 @@ function FlowCanvasInner({
   const [statuses, setStatuses] = useState<Record<string, NodeStatus>>({});
   const [results, setResults] = useState<Record<string, Record<string, unknown>>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
-  /**
-   * Raw parsed response bodies captured when schema validation fails.
-   * The inspector uses these to power the "Generate schema from this
-   * response" recovery action.
-   */
-  const [rawResponses, setRawResponses] = useState<Record<string, unknown>>({});
 
   // Always-fresh refs so the run handler closes over the latest graph
   const nodesRef = useRef(nodes);
@@ -277,10 +265,9 @@ function FlowCanvasInner({
         status: NodeStatus;
         output?: Record<string, unknown>;
         error?: string;
-        rawResponse?: unknown;
       }>("flow:status", (e) => {
         if (e.payload.flowId !== flowFilename) return;
-        const { nodeId, status, output, error, rawResponse } = e.payload;
+        const { nodeId, status, output, error } = e.payload;
         setStatuses((prev) => ({ ...prev, [nodeId]: status }));
         if (output) {
           setResults((prev) => {
@@ -292,9 +279,6 @@ function FlowCanvasInner({
         }
         if (error) {
           setErrors((prev) => ({ ...prev, [nodeId]: error }));
-        }
-        if (rawResponse !== undefined) {
-          setRawResponses((prev) => ({ ...prev, [nodeId]: rawResponse }));
         }
       });
       trackUnlisten(unlistenStatus);
@@ -319,16 +303,10 @@ function FlowCanvasInner({
     };
   }, [flowFilename, onLog]);
 
-  // Push results + errors + rawResponses upward so the Inspector can render them.
-  useEffect(() => {
-    onResultsChange(results);
-  }, [results, onResultsChange]);
+  // Push errors upward so the Problems tab can render them.
   useEffect(() => {
     onErrorsChange(errors);
   }, [errors, onErrorsChange]);
-  useEffect(() => {
-    onRawResponsesChange(rawResponses);
-  }, [rawResponses, onRawResponsesChange]);
 
   // Push variables upward so the Inspector can render the Variables Panel.
   useEffect(() => {
@@ -754,8 +732,7 @@ function FlowCanvasInner({
     setStatuses({});
     setResults({});
     setErrors({});
-    setRawResponses({});
-    clearRunInfo(flowFilename);
+    clearRunInfo(projectPath, flowFilename);
 
     // Resolve the active environment from the Start node's config
     const startNode = nodesRef.current.find((n) => n.type === "start");
@@ -849,6 +826,7 @@ function FlowCanvasInner({
 
   const execContextValue = useMemo<FlowExecContextValue>(
     () => ({
+      projectPath,
       flowFilename,
       run,
       stop,
@@ -862,6 +840,7 @@ function FlowCanvasInner({
       runDisabledReason: validation.reason,
     }),
     [
+      projectPath,
       flowFilename,
       run,
       stop,

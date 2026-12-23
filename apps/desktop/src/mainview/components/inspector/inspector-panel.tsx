@@ -22,6 +22,7 @@ import { LastRun, ValuePreview } from "./last-run";
 import s from "./inspector-panel.module.css";
 
 interface InspectorPanelProps {
+  projectPath: string;
   flowFilename: string;
   node: Node | null;
   onChange: (nodeId: string, data: Record<string, unknown>) => void;
@@ -32,12 +33,6 @@ interface InspectorPanelProps {
    * the context here would only return the default empty value.
    */
   environments: Environment[];
-  /** Last successful run output keyed by node id, also passed via prop. */
-  results: Record<string, Record<string, unknown>>;
-  /** Last error message keyed by node id, for failed runs. */
-  errors: Record<string, string>;
-  /** Raw response body captured on validation failure (for "regenerate schema" action). */
-  rawResponses: Record<string, unknown>;
   /**
    * Live type-resolver bound to the current canvas graph. The Convert
    * editor uses this to learn the type of whatever is wired to its input
@@ -58,21 +53,19 @@ interface InspectorPanelProps {
 const VISUAL_NODE_TYPES = new Set([GROUP_NODE_TYPE, PHANTOM_INPUTS_TYPE, PHANTOM_OUTPUTS_TYPE]);
 
 export function InspectorPanel({
+  projectPath,
   flowFilename,
   node,
   onChange,
   onDelete,
   environments,
-  results,
-  errors,
-  rawResponses,
   getInputType,
   flowVariables,
   onFlowVariablesChange,
   flowInterface,
   onFlowInterfaceChange,
 }: InspectorPanelProps) {
-  const runInfo = useNodeRunInfo(flowFilename, node?.id);
+  const runInfo = useNodeRunInfo(projectPath, flowFilename, node?.id);
   // Nodes inside a subflow don't report runs, and neither do visual-only nodes.
   const showLastRun = !flowInterface && !VISUAL_NODE_TYPES.has(node?.type ?? "");
 
@@ -124,8 +117,8 @@ export function InspectorPanel({
             />
             {showLastRun && <LastRun info={runInfo} hideOutcome />}
             <LastErrorViewer
-              error={runInfo?.lastError?.message ?? errors[node.id]}
-              rawResponse={rawResponses[node.id]}
+              error={runInfo?.lastError?.message}
+              rawResponse={runInfo?.lastError?.rawResponse}
               onUseAsSchema={(zodSrc) =>
                 onChange(node.id, {
                   ...(node.data ?? {}),
@@ -133,7 +126,11 @@ export function InspectorPanel({
                 })
               }
             />
-            <LastResponseViewer result={results[node.id]} />
+            {/* Same execution as the status and inputs above. Empty while it
+                runs and when it failed, never an older response. */}
+            <LastResponseViewer
+              result={runInfo?.latest.output as Record<string, unknown> | undefined}
+            />
           </>
         ) : node.type === "envVar" ? (
           <EnvVarEditor

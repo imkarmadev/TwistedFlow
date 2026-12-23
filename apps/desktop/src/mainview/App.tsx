@@ -134,21 +134,11 @@ export default function App() {
     [],
   );
 
-  // ── Last-run results / errors / raw responses ─────────────────────
-  const [lastResults, setLastResults] = useState<Record<string, Record<string, unknown>>>({});
+  // ── Last-run errors (Problems tab) ────────────────────────────────
   const [lastErrors, setLastErrors] = useState<Record<string, string>>({});
-  const [lastRawResponses, setLastRawResponses] = useState<Record<string, unknown>>({});
 
-  const registerResults = useCallback(
-    (r: Record<string, Record<string, unknown>>) => setLastResults(r),
-    [],
-  );
   const registerErrors = useCallback(
     (e: Record<string, string>) => setLastErrors(e),
-    [],
-  );
-  const registerRawResponses = useCallback(
-    (r: Record<string, unknown>) => setLastRawResponses(r),
     [],
   );
 
@@ -435,9 +425,7 @@ export default function App() {
                 registerOpenPalette={registerOpenPalette}
                 registerBuildFlow={registerBuildFlow}
                 environments={environments}
-                onResultsChange={registerResults}
                 onErrorsChange={registerErrors}
-                onRawResponsesChange={registerRawResponses}
                 registerGetInputType={registerGetInputType}
                 onLog={handleLog}
                 onVariablesChange={registerVariables}
@@ -460,14 +448,12 @@ export default function App() {
               active (to show the Variables Panel on empty-canvas click). */}
           {activeProjectPath && activeFlowFilename && (
             <InspectorPanel
+              projectPath={activeProjectPath}
               flowFilename={activeFlowFilename}
               node={selectedNode}
               onChange={handleInspectorChange}
               onDelete={handleInspectorDelete}
               environments={environments}
-              results={lastResults}
-              errors={lastErrors}
-              rawResponses={lastRawResponses}
               getInputType={getInputType}
               flowVariables={flowVariables}
               onFlowVariablesChange={handleFlowVariablesChange}

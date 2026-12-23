@@ -25,6 +25,7 @@ export interface ProjectEnvironment {
 }
 
 export interface FlowExecContextValue {
+  projectPath: string | null;
   /** File name of the open flow, which is also its id in engine events. */
   flowFilename: string | null;
   run: () => void;
@@ -55,6 +56,7 @@ export interface FlowExecContextValue {
 }
 
 export const FlowExecContext = createContext<FlowExecContextValue>({
+  projectPath: null,
   flowFilename: null,
   run: () => {},
   stop: () => {},

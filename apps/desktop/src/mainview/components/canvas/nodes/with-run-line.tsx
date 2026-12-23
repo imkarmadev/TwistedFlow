@@ -13,8 +13,8 @@ import { useFlowExec } from "../../../lib/exec-context";
 import { useNodeRunInfo } from "../../../lib/run-info-store";
 
 function RunLine({ nodeId }: { nodeId: string }) {
-  const { flowFilename } = useFlowExec();
-  const info = useNodeRunInfo(flowFilename, nodeId);
+  const { projectPath, flowFilename } = useFlowExec();
+  const info = useNodeRunInfo(projectPath, flowFilename, nodeId);
   if (!info) return null;
   return (
     <div className={clsx(s.runLine, info.failed > 0 && s.runLineFailed)}>{runLine(info)}</div>

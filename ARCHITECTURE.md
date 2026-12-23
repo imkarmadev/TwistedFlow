@@ -221,7 +221,7 @@ Schema resolution (`lib/schema-resolution.ts`) walks backward through the graph 
 
 ### Last Run Info
 
-`lib/run-info-store.ts` listens to status events of all flows and folds them into the latest execution, last error and counters per node (`applyRunEvent` in `@twistedflow/core`). It is held in memory only. `components/inspector/last-run.tsx` renders the inspector section, and `components/canvas/nodes/with-run-line.tsx` wraps every executable node type to add the line under it, so new node components get both for free.
+`lib/run-info-store.ts` listens to status events of all flows and folds them into the latest execution, last error and counters per node (`applyRunEvent` in `@twistedflow/core`). It is held in memory only, per project path and flow file, and dropped when the flow is deleted or renamed. `components/inspector/last-run.tsx` renders the inspector section, and `components/canvas/nodes/with-run-line.tsx` wraps every executable node type to add the line under it, so new node components get both for free.
 
 ### Communication with Rust
 

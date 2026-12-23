@@ -9,6 +9,8 @@ export interface RunStatusEvent {
   status: string;
   output?: unknown;
   error?: string;
+  /** Response body that failed schema validation, if any. */
+  rawResponse?: unknown;
   /** Identifies one execution. Later executions have higher ids. */
   runId?: number;
   /** Unix milliseconds. */
@@ -34,7 +36,7 @@ export interface NodeRunInfo {
   /** Executions that finished, failed ones included. */
   count: number;
   failed: number;
-  lastError?: { runId: number; message: string };
+  lastError?: { runId: number; message: string; rawResponse?: unknown };
 }
 
 /**
@@ -66,7 +68,7 @@ export function applyRunEvent(
         };
   const lastError =
     failed && !(prev?.lastError && prev.lastError.runId > runId)
-      ? { runId, message: event.error ?? "Unknown error" }
+      ? { runId, message: event.error ?? "Unknown error", rawResponse: event.rawResponse }
       : prev?.lastError;
 
   return {
@@ -75,6 +77,42 @@ export function applyRunEvent(
     failed: (prev?.failed ?? 0) + (failed ? 1 : 0),
     lastError,
   };
+}
+
+/** Identifies a flow across projects: file names repeat between them. */
+export function flowRunKey(projectPath: string, flowId: string): string {
+  return JSON.stringify([projectPath, flowId]);
+}
+
+/** Run info of the latest run of each flow, by `flowRunKey` and node id. */
+export class RunInfoStore {
+  private flows = new Map<string, { startedAt: number; nodes: Map<string, NodeRunInfo> }>();
+
+  /** A new run began: forget the previous one. */
+  start(flowKey: string, startedAt: number) {
+    this.flows.set(flowKey, { startedAt, nodes: new Map() });
+  }
+
+  /** Forget a flow. Late events of its run are ignored until `start`. */
+  clear(flowKey: string) {
+    this.flows.delete(flowKey);
+  }
+
+  /** Returns whether anything changed. */
+  apply(flowKey: string, nodeId: string, event: RunStatusEvent): boolean {
+    const flow = this.flows.get(flowKey);
+    // A request handler of a stopped run can still finish after a new run
+    // has started. It is not part of the new run.
+    if (!flow || (event.startedAt ?? 0) < flow.startedAt) return false;
+    const next = applyRunEvent(flow.nodes.get(nodeId), event);
+    if (!next) return false;
+    flow.nodes.set(nodeId, next);
+    return true;
+  }
+
+  get(flowKey: string, nodeId: string): NodeRunInfo | undefined {
+    return this.flows.get(flowKey)?.nodes.get(nodeId);
+  }
 }
 
 /** `<1 ms`, `120 ms`, `2.5 s`, `3 min 5 s`. */

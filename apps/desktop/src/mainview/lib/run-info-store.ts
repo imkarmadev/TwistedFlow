@@ -1,5 +1,5 @@
 /**
- * Run info of every flow, by flow filename and node id. In memory only.
+ * Run info of every flow, in memory only.
  *
  * Lives outside React and listens to all flows, not just the open one, so
  * counters stay right when the user switches flows during a run. Only the
@@ -8,15 +8,20 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { applyRunEvent, type NodeRunInfo, type RunStatusEvent } from "@twistedflow/core";
+import {
+  flowRunKey,
+  RunInfoStore,
+  type NodeRunInfo,
+  type RunStatusEvent,
+} from "@twistedflow/core";
 
-interface FlowRun {
-  /** When the run started, in Unix ms on the backend's clock. */
-  startedAt: number;
-  nodes: Map<string, NodeRunInfo>;
+/** Names the flow an engine event belongs to. */
+interface FlowRef {
+  projectPath: string;
+  flowId: string;
 }
 
-const flows = new Map<string, FlowRun>();
+const store = new RunInfoStore();
 const subscribers = new Set<() => void>();
 let notifyScheduled = false;
 
@@ -37,29 +42,24 @@ function subscribe(subscriber: () => void) {
   };
 }
 
-/** Forget the previous run of a flow. */
-export function clearRunInfo(flowId: string) {
-  flows.delete(flowId);
+/** Forget the last run of a flow, e.g. because the flow was deleted. */
+export function clearRunInfo(projectPath: string, flowId: string) {
+  store.clear(flowRunKey(projectPath, flowId));
   notify();
 }
 
 /** Start collecting. Call once, from the app root. */
 export async function listenForRunInfo(): Promise<UnlistenFn> {
   const unlisteners = await Promise.all([
-    listen<{ flowId: string; startedAt: number }>("flow:started", (e) => {
-      flows.set(e.payload.flowId, { startedAt: e.payload.startedAt, nodes: new Map() });
+    // `startedAt` is on the backend's clock, like the times in status events.
+    listen<FlowRef & { startedAt: number }>("flow:started", (e) => {
+      const { projectPath, flowId, startedAt } = e.payload;
+      store.start(flowRunKey(projectPath, flowId), startedAt);
       notify();
     }),
-    listen<RunStatusEvent & { flowId: string; nodeId: string }>("flow:status", (e) => {
-      const { flowId, nodeId, ...event } = e.payload;
-      const flow = flows.get(flowId);
-      // A request handler of a stopped run can still finish after a new run
-      // has started. It is not part of the new run.
-      if (!flow || (event.startedAt ?? 0) < flow.startedAt) return;
-      const next = applyRunEvent(flow.nodes.get(nodeId), event);
-      if (!next) return;
-      flow.nodes.set(nodeId, next);
-      notify();
+    listen<FlowRef & RunStatusEvent & { nodeId: string }>("flow:status", (e) => {
+      const { projectPath, flowId, nodeId, ...event } = e.payload;
+      if (store.apply(flowRunKey(projectPath, flowId), nodeId, event)) notify();
     }),
   ]);
   return () => {
@@ -68,12 +68,16 @@ export async function listenForRunInfo(): Promise<UnlistenFn> {
 }
 
 export function useNodeRunInfo(
+  projectPath: string | null,
   flowId: string | null,
   nodeId: string | undefined,
 ): NodeRunInfo | undefined {
   const getSnapshot = useCallback(
-    () => (flowId && nodeId ? flows.get(flowId)?.nodes.get(nodeId) : undefined),
-    [flowId, nodeId],
+    () =>
+      projectPath && flowId && nodeId
+        ? store.get(flowRunKey(projectPath, flowId), nodeId)
+        : undefined,
+    [projectPath, flowId, nodeId],
   );
   return useSyncExternalStore(subscribe, getSnapshot);
 }

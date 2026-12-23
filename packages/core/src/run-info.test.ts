@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
   applyRunEvent,
+  flowRunKey,
   formatDuration,
   previewValue,
+  RunInfoStore,
   runCounter,
   runLine,
   type NodeRunInfo,
@@ -46,6 +48,8 @@ describe("applyRunEvent", () => {
     const info = fold([running(1), running(2), failed(2, "newer"), failed(1, "older")])!;
     expect(info.count).toBe(2);
     expect(info.latest.runId).toBe(2);
+    expect(info.latest.inputs).toEqual({ n: 2 });
+    expect(info.latest.output).toBeUndefined();
     expect(info.lastError?.message).toBe("newer");
   });
 
@@ -54,6 +58,46 @@ describe("applyRunEvent", () => {
     expect(info.latest.startedAt).toBe(7);
     expect(info.latest.durationMs).toBeUndefined();
     expect(info.count).toBe(0);
+  });
+});
+
+describe("RunInfoStore", () => {
+  const a = flowRunKey("/projects/a", "main.flow.json");
+  const b = flowRunKey("/projects/b", "main.flow.json");
+
+  test("keeps projects apart when flow and node ids match", () => {
+    const store = new RunInfoStore();
+    store.start(a, 0);
+    store.apply(a, "start-1", ok(1, "from a"));
+    expect(store.get(b, "start-1")).toBeUndefined();
+
+    // A keeps running while B runs too.
+    store.start(b, 0);
+    store.apply(a, "start-1", ok(2, "late from a"));
+    expect(store.get(b, "start-1")).toBeUndefined();
+    expect(store.get(a, "start-1")?.count).toBe(2);
+  });
+
+  test("a cleared flow stays empty until its next run", () => {
+    const store = new RunInfoStore();
+    store.start(a, 0);
+    store.apply(a, "n", ok(1));
+    store.clear(a);
+    store.apply(a, "n", ok(2));
+    expect(store.get(a, "n")).toBeUndefined();
+    store.start(a, 3);
+    store.apply(a, "n", ok(3));
+    expect(store.get(a, "n")?.count).toBe(1);
+  });
+
+  test("a new run drops old info and late events of the old run", () => {
+    const store = new RunInfoStore();
+    store.start(a, 0);
+    store.apply(a, "n", ok(1));
+    store.start(a, 5);
+    expect(store.get(a, "n")).toBeUndefined();
+    store.apply(a, "n", ok(4));
+    expect(store.get(a, "n")).toBeUndefined();
   });
 });
 

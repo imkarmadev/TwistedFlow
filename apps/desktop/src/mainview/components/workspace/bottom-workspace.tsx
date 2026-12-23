@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { clearRunInfo } from "../../lib/run-info-store";
 import { useConsole } from "../../lib/console-context";
 import s from "./bottom-workspace.module.css";
 
@@ -598,6 +599,9 @@ function FlowListTab({
         oldFilename: renameTarget.filename,
         newName: nextName,
       });
+      if (renamed.filename !== renameTarget.filename) {
+        clearRunInfo(projectPath, renameTarget.filename);
+      }
       onReload();
       if (kind === "subflow") onNodeCatalogChange();
       if (activeFlowFilename === renameTarget.filename) {
@@ -626,6 +630,7 @@ function FlowListTab({
     setBusyFilename(item.filename);
     try {
       await invoke("delete_flow", { projectPath, filename: item.filename });
+      clearRunInfo(projectPath, item.filename);
       const remaining = items.filter((flow) => flow.filename !== item.filename);
       onReload();
       if (kind === "subflow") onNodeCatalogChange();
